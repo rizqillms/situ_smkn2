@@ -394,12 +394,20 @@
           <div><h3>Daftar pegawai</h3><p>Data induk guru dan tenaga kependidikan.</p></div>
           <div class="panel-tools">
             <div class="search-field"><svg><use href="#i-search"/></svg><input id="search-pg" type="search" placeholder="Cari nama, NIP, jabatan…" autocomplete="off" aria-label="Cari pegawai"></div>
+            <select id="sort-pg" class="sort-select" aria-label="Urutkan pegawai" style="margin-left:8px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:13px;min-width:160px;">
+              <option value="nama-asc">Nama A–Z</option>
+              <option value="nama-desc">Nama Z–A</option>
+              <option value="jenis-asc">Jenis (PNS dulu)</option>
+              <option value="jenis-desc">Jenis (Non-PNS dulu)</option>
+              <option value="masakerja-asc">Masa kerja terlama</option>
+              <option value="masakerja-desc">Masa kerja terbaru</option>
+            </select>
             <span class="count-chip" id="count-pg">0 pegawai</span>
           </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Pegawai</th><th>NIP</th><th>Golongan</th><th>Jenis</th><th>Pendidikan</th><th>Naik pangkat</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Pegawai</th><th>NIP</th><th>Golongan</th><th>Jenis</th><th>Pendidikan</th><th>Masa kerja</th><th>Naik pangkat</th><th>Aksi</th></tr></thead>
             <tbody id="list-pg"></tbody>
           </table>
         </div>
@@ -481,7 +489,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Nama</th><th>JK</th><th>NIP</th><th>Golongan</th><th>Jabatan</th><th>Status</th><th>Pendidikan</th><th>No HP</th><th>Naik pangkat</th></tr></thead>
+              <thead><tr><th>Nama</th><th>JK</th><th>NIP</th><th>Golongan</th><th>Jabatan</th><th>Status</th><th>Pendidikan</th><th>No HP</th><th>Masa kerja</th><th>Naik pangkat</th></tr></thead>
               <tbody id="list-rk-pg"></tbody>
             </table>
           </div>

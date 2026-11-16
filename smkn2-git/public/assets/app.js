@@ -699,12 +699,42 @@
     const body = $('list-pg');
     if (!body) return;
     const term = ($('search-pg').value || '').toLowerCase().trim();
-    const rows = state.pegawai.filter(person => !term || [person.nama, person.nip, person.jabatan, person.jenis_pegawai || person.status, person.pendidikan]
+    const sortBy = $('sort-pg') ? $('sort-pg').value : 'nama-asc';
+
+    let rows = state.pegawai.filter(person => !term || [person.nama, person.nip, person.jabatan, person.jenis_pegawai || person.status, person.pendidikan]
       .some(value => String(value || '').toLowerCase().includes(term)));
+
+    // Sorting
+    const jenisOrder = { PNS: 0, PPPK: 1, 'Guru Non ASN': 2, PJLP: 3, Honorer: 4 };
+    rows.sort((a, b) => {
+      switch (sortBy) {
+        case 'nama-asc':
+          return (a.nama || '').localeCompare(b.nama || '', 'id');
+        case 'nama-desc':
+          return (b.nama || '').localeCompare(a.nama || '', 'id');
+        case 'jenis-asc':
+          return (jenisOrder[a.jenis_pegawai || a.status || ''] || 99) - (jenisOrder[b.jenis_pegawai || b.status || ''] || 99);
+        case 'jenis-desc':
+          return (jenisOrder[b.jenis_pegawai || b.status || ''] || 99) - (jenisOrder[a.jenis_pegawai || a.status || ''] || 99);
+        case 'masakerja-asc': {
+          const da = a.tanggal_mulai ? new Date(a.tanggal_mulai) : new Date(8640000000000000);
+          const db = b.tanggal_mulai ? new Date(b.tanggal_mulai) : new Date(8640000000000000);
+          return da - db;
+        }
+        case 'masakerja-desc': {
+          const da = a.tanggal_mulai ? new Date(a.tanggal_mulai) : new Date(0);
+          const db = b.tanggal_mulai ? new Date(b.tanggal_mulai) : new Date(0);
+          return db - da;
+        }
+        default:
+          return 0;
+      }
+    });
+
     const count = $('count-pg');
     if (count) count.textContent = `${rows.length} pegawai`;
     if (!rows.length) {
-      body.innerHTML = emptyRow(7, term ? 'Tidak ada pegawai yang cocok' : 'Belum ada data pegawai', term ? 'Coba kata kunci lain.' : 'Tambahkan pegawai atau import dari Excel.', 'users');
+      body.innerHTML = emptyRow(8, term ? 'Tidak ada pegawai yang cocok' : 'Belum ada data pegawai', term ? 'Coba kata kunci lain.' : 'Tambahkan pegawai atau import dari Excel.', 'users');
       return;
     }
     body.innerHTML = rows.map((person) => {
@@ -728,12 +758,28 @@
             <button class="btn btn-danger btn-small" type="button" data-action="delete-pg" data-id="${Number(person.id)}">${icon('trash')}Hapus</button>
           </div>`
         : '<span class="muted small">Hanya baca</span>';
+      // Hitung lama masa kerja
+      let masaKerja = '<span class="muted">—</span>';
+      if (person.tanggal_mulai) {
+        const start = new Date(person.tanggal_mulai);
+        const now = new Date();
+        const diff = now - start;
+        const years = Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
+        const months = Math.floor((diff % (1000 * 60 * 60 * 24 * 365.25)) / (1000 * 60 * 60 * 24 * 30.44));
+        const days = Math.floor((diff % (1000 * 60 * 60 * 24 * 30.44)) / (1000 * 60 * 60 * 24));
+        const parts = [];
+        if (years > 0) parts.push(`${years} th`);
+        if (months > 0) parts.push(`${months} bln`);
+        if (days > 0 || parts.length === 0) parts.push(`${days} hr`);
+        masaKerja = `<span class="nowrap">${parts.join(' ')}</span><span class="cell-sub">sejak ${esc(formatDate(person.tanggal_mulai))}</span>`;
+      }
       return `<tr>
         <td><span class="cell-strong">${esc(person.nama || '—')}</span><span class="cell-sub">${esc(person.jabatan || 'Jabatan belum diisi')}</span></td>
         <td class="nowrap">${isPns ? esc(person.nip || '—') : '<span class="muted">—</span>'}</td>
         <td class="nowrap">${isPns ? esc(person.golongan || '—') : '<span class="muted">—</span>'}</td>
         <td>${jenisBadge(jenis)}</td>
         <td>${esc(person.pendidikan || '—')}</td>
+        <td>${masaKerja}</td>
         <td>${nextCell}</td>
         <td>${actions}</td>
       </tr>`;
@@ -1138,6 +1184,21 @@
       ? semua.map(row => {
         const jenis = row.jenis || row.status || '—';
         const info = nextPangkatInfo(row);
+        // Hitung lama masa kerja
+        let masaKerja = '<span class="muted">—</span>';
+        if (row.tanggal_mulai) {
+          const start = new Date(row.tanggal_mulai);
+          const now = new Date();
+          const diff = now - start;
+          const years = Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
+          const months = Math.floor((diff % (1000 * 60 * 60 * 24 * 365.25)) / (1000 * 60 * 60 * 24 * 30.44));
+          const days = Math.floor((diff % (1000 * 60 * 60 * 24 * 30.44)) / (1000 * 60 * 60 * 24));
+          const parts = [];
+          if (years > 0) parts.push(`${years} th`);
+          if (months > 0) parts.push(`${months} bln`);
+          if (days > 0 || parts.length === 0) parts.push(`${days} hr`);
+          masaKerja = `<span class="nowrap">${parts.join(' ')}</span><span class="cell-sub">sejak ${esc(formatDate(row.tanggal_mulai))}</span>`;
+        }
         return `<tr>
           <td class="cell-strong">${esc(row.nama || '—')}</td>
           <td>${esc(row.jenis_kelamin || '—')}</td>
@@ -1147,10 +1208,11 @@
           <td>${jenisBadge(jenis)}</td>
           <td>${esc(row.pendidikan || '—')}</td>
           <td class="nowrap">${esc(row.no_hp || '—')}</td>
+          <td>${masaKerja}</td>
           <td class="nowrap">${info ? esc(formatDate(info.iso)) : '—'}</td>
         </tr>`;
       }).join('')
-      : emptyRow(9, 'Belum ada data pegawai', 'Tambahkan data pegawai terlebih dahulu.', 'users');
+      : emptyRow(10, 'Belum ada data pegawai', 'Tambahkan data pegawai terlebih dahulu.', 'users');
   }
 
   /* ---------- Laporan bulanan ---------- */
@@ -1489,6 +1551,7 @@
     $('search-sm').addEventListener('input', renderSM);
     $('search-sk').addEventListener('input', renderSK);
     $('search-pg').addEventListener('input', renderPG);
+    $('sort-pg').addEventListener('change', renderPG);
     $('search-log').addEventListener('input', renderLog);
 
     $('bulan').addEventListener('change', () => loadRekap().catch(handleError));
