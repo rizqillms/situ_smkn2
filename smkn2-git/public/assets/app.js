@@ -30,18 +30,18 @@
     profil: ['Akun', 'Profil saya']
   };
   const PERMS = {
-    suratRead: ['admin', 'kasubag', 'staff'],
+    suratRead: ['admin', 'kasubag', 'staff', 'kepsek'],
     suratWrite: ['admin', 'kasubag', 'staff'],
-    pegawaiRead: ['admin', 'kasubag', 'staff'],
+    pegawaiRead: ['admin', 'kasubag', 'staff', 'kepsek'],
     pegawaiWrite: ['admin', 'kasubag'],
-    rekapRead: ['admin', 'kasubag', 'staff'],
-    logRead: ['admin', 'kasubag'],
+    rekapRead: ['admin', 'kasubag', 'staff', 'kepsek'],
+    logRead: ['admin', 'kasubag', 'kepsek'],
     userManage: ['admin', 'kasubag'],
     backup: ['admin', 'kasubag'],
     laporanNilai: ['admin', 'kasubag'],
     laporanUpload: ['admin', 'kasubag', 'staff', 'guru'],
     absenAll: ['admin', 'kasubag'],
-    notifRead: ['admin', 'kasubag']
+    notifRead: ['admin', 'kasubag', 'kepsek']
   };
   const SECTION_PERMS = {
     dashboard: null,
@@ -76,9 +76,7 @@
   const today = localISO(now);
 
   const can = (perm) => !perm || (PERMS[perm] || []).includes(role);
-  const sectionAllowed = (section) => role === 'kepsek'
-    ? ['dashboard', 'absensi', 'laporan'].includes(section)
-    : can(SECTION_PERMS[section]);
+  const sectionAllowed = (section) => can(SECTION_PERMS[section]);
 
   const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const esc = (value) => String(value ?? '')
@@ -392,18 +390,16 @@
 
   async function loadDashboard() {
     const isGuru = role === 'guru';
-    const isKepsek = role === 'kepsek';
-    const [sm, sk, pg, absen, summary] = await Promise.all([
+    const [sm, sk, pg, absen] = await Promise.all([
       can('suratRead') ? listOrEmpty('/api/surat-masuk') : Promise.resolve([]),
       can('suratRead') ? listOrEmpty('/api/surat-keluar') : Promise.resolve([]),
-      isKepsek ? Promise.resolve([]) : listOrEmpty('/api/pegawai'),
-      isKepsek ? Promise.resolve([]) : listOrEmpty('/api/absensi'),
-      isKepsek ? apiJson('/api/dashboard/summary') : Promise.resolve(null)
+      listOrEmpty('/api/pegawai'),
+      listOrEmpty('/api/absensi')
     ]);
 
-    const hadir = summary ? Number(summary.hadir || 0) : absen.filter(item => item.status === 'Hadir').length;
-    const telat = summary ? Number(summary.telat || 0) : absen.filter(item => Number(item.telat_menit) > 0).length;
-    const total = summary ? Number(summary.totalPegawai || 0) : pg.length;
+    const hadir = absen.filter(item => item.status === 'Hadir').length;
+    const telat = absen.filter(item => Number(item.telat_menit) > 0).length;
+    const total = pg.length;
     const percentage = total ? Math.min(100, Math.round(hadir / total * 100)) : 0;
 
     const setText = (id, value) => { const el = $(id); if (el) el.textContent = String(value); };
@@ -699,12 +695,42 @@
     const body = $('list-pg');
     if (!body) return;
     const term = ($('search-pg').value || '').toLowerCase().trim();
-    const rows = state.pegawai.filter(person => !term || [person.nama, person.nip, person.jabatan, person.jenis_pegawai || person.status, person.pendidikan]
+    const sortBy = $('sort-pg') ? $('sort-pg').value : 'nama-asc';
+
+    let rows = state.pegawai.filter(person => !term || [person.nama, person.nip, person.jabatan, person.jenis_pegawai || person.status, person.pendidikan]
       .some(value => String(value || '').toLowerCase().includes(term)));
+
+    // Sorting
+    const jenisOrder = { PNS: 0, PPPK: 1, 'Guru Non ASN': 2, PJLP: 3, Honorer: 4 };
+    rows.sort((a, b) => {
+      switch (sortBy) {
+        case 'nama-asc':
+          return (a.nama || '').localeCompare(b.nama || '', 'id');
+        case 'nama-desc':
+          return (b.nama || '').localeCompare(a.nama || '', 'id');
+        case 'jenis-asc':
+          return (jenisOrder[a.jenis_pegawai || a.status || ''] || 99) - (jenisOrder[b.jenis_pegawai || b.status || ''] || 99);
+        case 'jenis-desc':
+          return (jenisOrder[b.jenis_pegawai || b.status || ''] || 99) - (jenisOrder[a.jenis_pegawai || a.status || ''] || 99);
+        case 'masakerja-asc': {
+          const da = a.tanggal_mulai ? new Date(a.tanggal_mulai) : new Date(8640000000000000);
+          const db = b.tanggal_mulai ? new Date(b.tanggal_mulai) : new Date(8640000000000000);
+          return da - db;
+        }
+        case 'masakerja-desc': {
+          const da = a.tanggal_mulai ? new Date(a.tanggal_mulai) : new Date(0);
+          const db = b.tanggal_mulai ? new Date(b.tanggal_mulai) : new Date(0);
+          return db - da;
+        }
+        default:
+          return 0;
+      }
+    });
+
     const count = $('count-pg');
     if (count) count.textContent = `${rows.length} pegawai`;
     if (!rows.length) {
-      body.innerHTML = emptyRow(7, term ? 'Tidak ada pegawai yang cocok' : 'Belum ada data pegawai', term ? 'Coba kata kunci lain.' : 'Tambahkan pegawai atau import dari Excel.', 'users');
+      body.innerHTML = emptyRow(8, term ? 'Tidak ada pegawai yang cocok' : 'Belum ada data pegawai', term ? 'Coba kata kunci lain.' : 'Tambahkan pegawai atau import dari Excel.', 'users');
       return;
     }
     body.innerHTML = rows.map((person) => {
@@ -728,12 +754,28 @@
             <button class="btn btn-danger btn-small" type="button" data-action="delete-pg" data-id="${Number(person.id)}">${icon('trash')}Hapus</button>
           </div>`
         : '<span class="muted small">Hanya baca</span>';
+      // Hitung lama masa kerja
+      let masaKerja = '<span class="muted">—</span>';
+      if (person.tanggal_mulai) {
+        const start = new Date(person.tanggal_mulai);
+        const now = new Date();
+        const diff = now - start;
+        const years = Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
+        const months = Math.floor((diff % (1000 * 60 * 60 * 24 * 365.25)) / (1000 * 60 * 60 * 24 * 30.44));
+        const days = Math.floor((diff % (1000 * 60 * 60 * 24 * 30.44)) / (1000 * 60 * 60 * 24));
+        const parts = [];
+        if (years > 0) parts.push(`${years} th`);
+        if (months > 0) parts.push(`${months} bln`);
+        if (days > 0 || parts.length === 0) parts.push(`${days} hr`);
+        masaKerja = `<span class="nowrap">${parts.join(' ')}</span><span class="cell-sub">sejak ${esc(formatDate(person.tanggal_mulai))}</span>`;
+      }
       return `<tr>
         <td><span class="cell-strong">${esc(person.nama || '—')}</span><span class="cell-sub">${esc(person.jabatan || 'Jabatan belum diisi')}</span></td>
         <td class="nowrap">${isPns ? esc(person.nip || '—') : '<span class="muted">—</span>'}</td>
         <td class="nowrap">${isPns ? esc(person.golongan || '—') : '<span class="muted">—</span>'}</td>
         <td>${jenisBadge(jenis)}</td>
         <td>${esc(person.pendidikan || '—')}</td>
+        <td>${masaKerja}</td>
         <td>${nextCell}</td>
         <td>${actions}</td>
       </tr>`;
@@ -885,31 +927,6 @@
       state.pegawai = Array.isArray(pegawai) ? pegawai : [];
       state.absensi = Array.isArray(absensi) ? absensi : [];
       const recorded = new Map(state.absensi.map(row => [Number(row.pegawai_id), row]));
-      const canRecordAll = can('absenAll');
-      const ownId = Number(currentUser.pegawai_id || 0);
-      const eligiblePeople = canRecordAll
-        ? state.pegawai
-        : state.pegawai.filter(person => ownId && Number(person.id) === ownId);
-      const availablePeople = eligiblePeople.filter(person => !recorded.has(Number(person.id)));
-      const employeeSelect = $('absen-pegawai');
-      const previousSelection = employeeSelect.value;
-      employeeSelect.innerHTML = availablePeople.length
-        ? availablePeople.map(person => `<option value="${Number(person.id)}">${esc(person.nama || 'Pegawai')}</option>`).join('')
-        : '<option value="">Tidak ada pegawai yang dapat diabsen</option>';
-      if (availablePeople.some(person => String(person.id) === previousSelection)) employeeSelect.value = previousSelection;
-      const isToday = date === today;
-      const entryPanel = $('absen-entry-panel');
-      if (entryPanel) entryPanel.classList.toggle('hidden', !isToday);
-      employeeSelect.disabled = !isToday || !availablePeople.length || (!canRecordAll && !ownId);
-      $('absen-submit').disabled = employeeSelect.disabled;
-      $('absen-form-hint').textContent = !isToday
-        ? 'Tanggal arsip dipilih. Input absensi hanya tersedia untuk hari ini.'
-        : !ownId && !canRecordAll
-          ? 'Akun ini belum terhubung dengan data pegawai. Hubungi administrator.'
-          : !availablePeople.length
-            ? 'Tidak ada pegawai yang belum melakukan absensi pada tanggal ini.'
-            : 'Absensi Hadir memerlukan izin lokasi dan hanya dapat dilakukan dalam radius 300 meter dari sekolah.';
-      updateAbsensiFormState();
       const hadir = state.absensi.filter(row => row.status === 'Hadir').length;
       const telat = state.absensi.filter(row => Number(row.telat_menit) > 0).length;
       const belum = Math.max(0, state.pegawai.length - recorded.size);
@@ -917,6 +934,7 @@
       $('absen-chip-hadir').textContent = String(hadir);
       $('absen-chip-telat').textContent = String(telat);
       $('absen-chip-belum').textContent = String(belum);
+      const isToday = date === today;
       $('absen-caption').textContent = isToday
         ? 'Absensi hari ini. Tombol aktif tersedia pada pegawai yang belum tercatat.'
         : `Arsip kehadiran ${formatDate(date)}. Hanya dapat dilihat.`;
@@ -926,6 +944,8 @@
         body.innerHTML = emptyRow(5, 'Belum ada data pegawai', 'Absensi memerlukan data pegawai yang terhubung.', 'users');
         return;
       }
+      const canRecordAll = can('absenAll');
+      const ownId = Number(currentUser.pegawai_id || 0);
       body.innerHTML = state.pegawai.map((person) => {
         const row = recorded.get(Number(person.id));
         const isOwn = ownId && Number(person.id) === ownId;
@@ -953,49 +973,6 @@
       }).join('');
     } catch (error) { handleError(error); }
     finally { absenLoading = false; }
-  }
-
-  function updateAbsensiFormState() {
-    const status = $('absen-status')?.value || 'Hadir';
-    const note = $('absen-keterangan');
-    const label = $('absen-note-label');
-    const required = status === 'Izin' || status === 'Sakit';
-    if (note) {
-      note.required = required;
-      note.placeholder = required ? 'Tuliskan alasan atau keterangan pendukung' : 'Isi keterangan jika diperlukan';
-    }
-    if (label) label.innerHTML = required ? 'Keterangan <span class="required">*</span>' : 'Keterangan (opsional)';
-  }
-
-  async function submitAbsensiForm(event) {
-    event.preventDefault();
-    if (($('absen-date-input').value || today) !== today) {
-      toast('Absensi hanya dapat dicatat untuk hari ini.', 'error');
-      return;
-    }
-    const pegawaiId = Number($('absen-pegawai').value);
-    const status = $('absen-status').value;
-    const keterangan = $('absen-keterangan').value.trim();
-    if (!pegawaiId) {
-      toast('Pilih pegawai yang akan melakukan absensi.', 'error');
-      return;
-    }
-    if ((status === 'Izin' || status === 'Sakit') && !keterangan) {
-      toast('Keterangan wajib diisi untuk status Izin atau Sakit.', 'error');
-      $('absen-keterangan').focus();
-      return;
-    }
-    const button = $('absen-submit');
-    button.disabled = true;
-    try {
-      await postAbsen(pegawaiId, status, keterangan);
-      $('absen-keterangan').value = '';
-    } catch (error) {
-      handleError(error);
-    } finally {
-      button.disabled = false;
-      updateAbsensiFormState();
-    }
   }
 
   function getPosition() {
@@ -1138,6 +1115,21 @@
       ? semua.map(row => {
         const jenis = row.jenis || row.status || '—';
         const info = nextPangkatInfo(row);
+        // Hitung lama masa kerja
+        let masaKerja = '<span class="muted">—</span>';
+        if (row.tanggal_mulai) {
+          const start = new Date(row.tanggal_mulai);
+          const now = new Date();
+          const diff = now - start;
+          const years = Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
+          const months = Math.floor((diff % (1000 * 60 * 60 * 24 * 365.25)) / (1000 * 60 * 60 * 24 * 30.44));
+          const days = Math.floor((diff % (1000 * 60 * 60 * 24 * 30.44)) / (1000 * 60 * 60 * 24));
+          const parts = [];
+          if (years > 0) parts.push(`${years} th`);
+          if (months > 0) parts.push(`${months} bln`);
+          if (days > 0 || parts.length === 0) parts.push(`${days} hr`);
+          masaKerja = `<span class="nowrap">${parts.join(' ')}</span><span class="cell-sub">sejak ${esc(formatDate(row.tanggal_mulai))}</span>`;
+        }
         return `<tr>
           <td class="cell-strong">${esc(row.nama || '—')}</td>
           <td>${esc(row.jenis_kelamin || '—')}</td>
@@ -1147,10 +1139,11 @@
           <td>${jenisBadge(jenis)}</td>
           <td>${esc(row.pendidikan || '—')}</td>
           <td class="nowrap">${esc(row.no_hp || '—')}</td>
+          <td>${masaKerja}</td>
           <td class="nowrap">${info ? esc(formatDate(info.iso)) : '—'}</td>
         </tr>`;
       }).join('')
-      : emptyRow(9, 'Belum ada data pegawai', 'Tambahkan data pegawai terlebih dahulu.', 'users');
+      : emptyRow(10, 'Belum ada data pegawai', 'Tambahkan data pegawai terlebih dahulu.', 'users');
   }
 
   /* ---------- Laporan bulanan ---------- */
@@ -1189,9 +1182,10 @@
     }
     const canGrade = can('laporanNilai');
     body.innerHTML = state.laporan.map((item) => {
-      const evidence = item.file_laporan
-        ? `<button class="btn btn-secondary btn-small" type="button" data-action="open-file" data-file="${esc(item.file_laporan)}">${icon('download')}Dokumentasi</button>`
-        : '';
+      const evidence = [
+        item.foto ? `<button class="btn btn-secondary btn-small" type="button" data-action="open-file" data-file="${esc(item.foto)}">${icon('eye')}Foto</button>` : '',
+        item.file_laporan ? `<button class="btn btn-secondary btn-small" type="button" data-action="open-file" data-file="${esc(item.file_laporan)}">${icon('download')}Berkas</button>` : ''
+      ].filter(Boolean).join(' ');
       const grading = canGrade
         ? `<div style="display:flex;flex-direction:column;gap:5px;min-width:148px;">
              <input id="nilai-${Number(item.id)}" value="${esc(item.nilai || '')}" placeholder="Nilai, mis. A" aria-label="Nilai ${esc(item.nama)}" style="min-height:31px;padding:5px 8px;font-size:11px;">
@@ -1483,12 +1477,11 @@
     $('sk-tanggal').addEventListener('change', updateNomor);
     $('sk-tanggal').addEventListener('input', debounce(updateNomor, 250));
     $('absen-date-input').addEventListener('change', () => loadAbsen().catch(handleError));
-    $('absen-form').addEventListener('submit', submitAbsensiForm);
-    $('absen-status').addEventListener('change', updateAbsensiFormState);
 
     $('search-sm').addEventListener('input', renderSM);
     $('search-sk').addEventListener('input', renderSK);
     $('search-pg').addEventListener('input', renderPG);
+    $('sort-pg').addEventListener('change', renderPG);
     $('search-log').addEventListener('input', renderLog);
 
     $('bulan').addEventListener('change', () => loadRekap().catch(handleError));

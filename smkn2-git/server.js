@@ -853,7 +853,7 @@ app.get('/api/rekap/pegawai', requireRole('admin','kasubag','staff'), (req, res)
   const perStatus = db.prepare("SELECT COALESCE(NULLIF(jenis_pegawai,''), status) as status, COUNT(*) as c FROM pegawai GROUP BY status").all();
   const perGolongan = db.prepare('SELECT golongan, COUNT(*) as c FROM pegawai WHERE golongan IS NOT NULL AND length(golongan) > 0 GROUP BY golongan ORDER BY golongan').all();
   const perJabatan = db.prepare('SELECT jabatan, COUNT(*) as c FROM pegawai WHERE jabatan IS NOT NULL AND length(jabatan) > 0 GROUP BY jabatan ORDER BY c DESC').all();
-  const semua = db.prepare("SELECT id, nama, jenis_kelamin, nip, tempat_lahir, tanggal_lahir, golongan, jabatan, COALESCE(NULLIF(jenis_pegawai,''), status) as jenis, agama, pendidikan, no_hp, alamat, periode_tahun, periode_bulan, tanggal_naik_pangkat FROM pegawai ORDER BY nama").all();
+  const semua = db.prepare("SELECT id, nama, jenis_kelamin, nip, tempat_lahir, tanggal_lahir, golongan, jabatan, COALESCE(NULLIF(jenis_pegawai,''), status) as jenis, agama, pendidikan, no_hp, alamat, periode_tahun, periode_bulan, tanggal_naik_pangkat, tanggal_mulai, tanggal_pangkat_terakhir FROM pegawai ORDER BY nama").all();
   res.json({ total: total.c, perStatus, perGolongan, perJabatan, semua });
 });
 app.get('/api/rekap/pegawai/excel', requireRole('admin','kasubag','staff'), async (req, res) => {
