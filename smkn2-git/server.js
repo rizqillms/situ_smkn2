@@ -280,6 +280,10 @@ setInterval(() => {
 }, 15 * 60 * 1000).unref();
 const SCHOOL_LOCATION = Object.freeze({ lat: -2.9317903, lng: 115.1820055 });
 const ATTENDANCE_RADIUS_METERS = 300;
+// WHY: radius resmi tetap 300 m; toleransi hanya menutup ketidakpastian
+// pengukuran sinyal, bukan memperluas area yang dianggap sekolah.
+const GPS_ACCURACY_TOLERANCE_METERS = 150;
+const accuracyText = value => value === null ? 'tidak dilaporkan' : '±' + Math.round(value) + ' meter';
 function distanceMeters(lat1, lng1, lat2, lng2) {
   const rad = value => value * Math.PI / 180;
   const dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
@@ -751,13 +755,26 @@ app.post('/api/absensi', requireAuth, (req, res) => {
   if (note.length > 1000) return res.status(400).json({ error: 'Keterangan maksimal 1000 karakter' });
 
   let distance = null;
+  let accuracy = null;
+  let geofenceNote = '';
   if (status === 'Hadir') {
     const latitude = Number(lat), longitude = Number(lng);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
       return res.status(400).json({ error: 'Koordinat GPS tidak valid. Aktifkan izin lokasi lalu coba lagi.' });
     }
+    const reported = Number(req.body.accuracy);
+    accuracy = Number.isFinite(reported) && reported >= 0 ? reported : null;
     distance = distanceMeters(latitude, longitude, SCHOOL_LOCATION.lat, SCHOOL_LOCATION.lng);
-    if (distance > ATTENDANCE_RADIUS_METERS) return res.status(403).json({ error: 'Di luar radius resmi sekolah 300 meter (' + Math.round(distance) + ' meter).' });
+    const tolerance = accuracy === null ? 0 : Math.min(accuracy, GPS_ACCURACY_TOLERANCE_METERS);
+    const allowedRadius = ATTENDANCE_RADIUS_METERS + tolerance;
+    if (distance > allowedRadius) {
+      log(req.user, 'Absensi Ditolak', 'Geofence: jarak ' + Math.round(distance) + ' meter, akurasi ' +
+        accuracyText(accuracy) + ', radius diizinkan ' + Math.round(allowedRadius) + ' meter');
+      return res.status(403).json({ error: 'Di luar radius resmi sekolah 300 meter (jarak terukur ' +
+        Math.round(distance) + ' meter, akurasi sinyal ' + accuracyText(accuracy) +
+        '). Coba lagi saat sudah berada di dalam kampus, di area terbuka.' });
+    }
+    if (distance > ATTENDANCE_RADIUS_METERS) geofenceNote = ', ditoleransi karena akurasi sinyal';
   }
 
   const now = schoolDateTime();
@@ -771,7 +788,7 @@ app.post('/api/absensi', requireAuth, (req, res) => {
       status === 'Hadir' ? Number(lng) : null, note || null);
   log(req.user, 'Absensi', 'Absensi ' + status + ' tanggal ' + now.date + ' jam ' + now.time +
     (lateMinutes ? ' (telat ' + lateMinutes + ' menit)' : '') +
-    (distance !== null ? ' jarak ' + Math.round(distance) + ' meter' : ''));
+    (distance !== null ? ' jarak ' + Math.round(distance) + ' meter, akurasi ' + accuracyText(accuracy) + geofenceNote : ''));
   res.json({ ok: true, tanggal: now.date, jam: now.time, telat: lateMinutes,
     jarak_meter: distance === null ? null : Math.round(distance) });
 });

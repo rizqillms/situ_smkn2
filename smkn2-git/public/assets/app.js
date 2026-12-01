@@ -1044,23 +1044,69 @@
     }
   }
 
-  function getPosition() {
+  const GPS_ATTEMPTS = 3;
+  const GPS_WINDOW_MS = 12000;
+  const GPS_TARGET_ACCURACY = 60;
+
+  function watchLocationOnce() {
     return new Promise((resolve, reject) => {
-      if (!navigator.geolocation) {
-        reject(new Error('Browser tidak mendukung layanan lokasi.'));
-        return;
+      let best = null;
+      let watchId = null;
+      let settled = false;
+      function stop() {
+        clearTimeout(deadline);
+        if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
       }
-      navigator.geolocation.getCurrentPosition(
-        position => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-        error => {
-          const message = error.code === 1
-            ? 'Izin lokasi ditolak. Aktifkan akses lokasi untuk absensi hadir.'
-            : 'Lokasi belum tersedia. Coba lagi di area terbuka.';
-          reject(new Error(message));
+      function finish() {
+        if (settled) return;
+        settled = true;
+        stop();
+        if (best) resolve(best);
+        else reject(new Error('Sinyal lokasi belum didapat.'));
+      }
+      const deadline = setTimeout(finish, GPS_WINDOW_MS);
+      watchId = navigator.geolocation.watchPosition(
+        position => {
+          const latitude = Number(position.coords.latitude);
+          const longitude = Number(position.coords.longitude);
+          const accuracy = Number(position.coords.accuracy);
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+          const measured = Number.isFinite(accuracy) ? accuracy : Infinity;
+          if (!best || measured < best.accuracy) {
+            best = { lat: latitude, lng: longitude, accuracy: measured };
+          }
+          if (best.accuracy <= GPS_TARGET_ACCURACY) finish();
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        error => {
+          if (error.code === 1 && !settled) {
+            settled = true;
+            stop();
+            reject(new Error('Izin lokasi ditolak. Aktifkan akses lokasi untuk absensi hadir.'));
+            return;
+          }
+        },
+        { enableHighAccuracy: true, timeout: GPS_WINDOW_MS, maximumAge: 0 }
       );
     });
+  }
+
+  async function getPosition() {
+    if (!navigator.geolocation) throw new Error('Browser tidak mendukung layanan lokasi.');
+    let best = null;
+    for (let attempt = 1; attempt <= GPS_ATTEMPTS; attempt += 1) {
+      try {
+        const fix = await watchLocationOnce();
+        if (!best || fix.accuracy < best.accuracy) best = fix;
+      } catch (error) {
+        if (error.message.startsWith('Izin lokasi ditolak')) throw error;
+      }
+      if (best && best.accuracy <= GPS_TARGET_ACCURACY) break;
+    }
+    if (!best) {
+      throw new Error('Lokasi belum tersedia setelah 3 percobaan. Buka di area terbuka di dalam kampus, lalu coba lagi.');
+    }
+    const accuracy = Number.isFinite(best.accuracy) ? best.accuracy : null;
+    return { lat: best.lat, lng: best.lng, accuracy };
   }
 
   async function postAbsen(pegawaiId, status, keterangan = '') {
@@ -1070,6 +1116,7 @@
       const position = await getPosition();
       body.lat = position.lat;
       body.lng = position.lng;
+      if (position.accuracy !== null) body.accuracy = Math.round(position.accuracy);
     }
     const result = await apiJson('/api/absensi', jsonOptions('POST', body));
     const telat = Number(result.telat || 0);
